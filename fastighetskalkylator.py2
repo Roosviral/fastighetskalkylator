@@ -1,0 +1,95 @@
+# fastighetskalkylator
+import streamlit as st
+import numpy as np
+import numpy_financial as npf
+import pandas as pd
+
+st.set_page_config(page_title="Fastighetskalkylator", layout="wide")
+
+st.title("🏢 Fastighetsinvestering – Kassaflöde & IRR")
+
+# -------------------
+# INPUT
+# -------------------
+st.sidebar.header("🔢 Inmatning")
+
+price = st.sidebar.number_input("Fastighetspris (kr)", 0, value=3_000_000)
+loan = st.sidebar.number_input("Lånebelopp (kr)", 0, value=2_500_000)
+equity = price - loan
+
+rate = st.sidebar.number_input("Ränta (%)", 0.0, 15.0, 3.0) / 100
+amort_years = st.sidebar.number_input("Amorteringstid (år)", 1, 50, 40)
+interest_only_years = st.sidebar.number_input("Amorteringsfria år", 0, 10, 5)
+
+rent = st.sidebar.number_input("Hyresintäkter / år (kr)", 0, value=300_000)
+costs = st.sidebar.number_input("Driftkostnader / år (kr)", 0, value=66_000)
+growth = st.sidebar.number_input("Värdeökning (%/år)", 0.0, 10.0, 2.0) / 100
+
+years = st.sidebar.number_input("Antal år att räkna", 1, 40, 10)
+
+net_operating_income = rent - costs
+
+# -------------------
+# CALCULATIONS
+# -------------------
+remaining_loan = loan
+cashflows = [-equity]
+rows = []
+
+amort_years_remaining = amort_years - interest_only_years
+annual_amort = loan / amort_years_remaining if amort_years_remaining > 0 else 0
+
+for year in range(1, years + 1):
+    interest = remaining_loan * rate
+
+    amort = 0
+    if year > interest_only_years:
+        amort = annual_amort
+        remaining_loan -= amort
+
+    cashflow = net_operating_income - interest - amort
+
+    rows.append([
+        year,
+        round(net_operating_income),
+        round(interest),
+        round(amort),
+        round(cashflow),
+        round(remaining_loan)
+    ])
+
+    cashflows.append(cashflow)
+
+exit_value = price * (1 + growth) ** years
+equity_exit = exit_value - remaining_loan
+cashflows[-1] += equity_exit
+
+irr = npf.irr(cashflows)
+
+df = pd.DataFrame(rows, columns=[
+    "År",
+    "Driftnetto",
+    "Ränta",
+    "Amortering",
+    "Kassaflöde",
+    "Restskuld"
+])
+
+# -------------------
+# OUTPUT
+# -------------------
+col1, col2 = st.columns(2)
+
+with col1:
+    st.subheader("📊 Sammanfattning")
+    st.metric("Eget kapital vid start", f"{equity:,.0f} kr")
+    st.metric("Totalt kassaflöde", f"{sum(df['Kassaflöde']):,.0f} kr")
+    st.metric("Fastighetsvärde vid exit", f"{exit_value:,.0f} kr")
+    st.metric("Eget kapital vid exit", f"{equity_exit:,.0f} kr")
+    st.metric("IRR", f"{irr*100:.2f} %")
+
+with col2:
+    st.subheader("📈 År-för-år")
+    st.dataframe(df, use_container_width=True)
+
+st.caption("Alla siffror före skatt. Rak amortering. Försäljning år N.")
